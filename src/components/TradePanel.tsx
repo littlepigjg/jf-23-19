@@ -2,21 +2,25 @@ import React from 'react';
 import { useGameStore } from '../store/useGameStore';
 import { GOODS } from '../data/goods';
 import { getPlanet } from '../data/planets';
-import { describeTrend, describeSD } from '../utils/priceEngine';
+import { describeTrend, describeSD, MONOPOLY_THRESHOLD } from '../utils/priceEngine';
 import { cn } from '../lib/utils';
 
 export default function TradePanel() {
   const {
     credits,
     currentPlanetId,
-    planetPrices,
     cargo,
     ship,
     marketState,
     buyGood,
     sellGood,
     getCargoUsed,
+    getMonopolyAdjustedPrices,
+    getMonopolyStatuses,
   } = useGameStore();
+
+  const planetPrices = getMonopolyAdjustedPrices();
+  const monopolyStatuses = getMonopolyStatuses();
 
   const [quantities, setQuantities] = React.useState<Record<string, number>>(
     () => Object.fromEntries(GOODS.map((g) => [g.id, 1]))
@@ -108,11 +112,18 @@ export default function TradePanel() {
             const canSell = maxSell >= qty;
             const trendInfo = getTrendInfo(good.id);
             const sdInfo = getSDInfo(good.id);
+            const monoStatus = monopolyStatuses.find((s) => s.goodId === good.id);
+            const isMonopoly = monoStatus?.isMonopoly ?? false;
 
             return (
               <div
                 key={good.id}
-                className="rounded-xl border border-slate-700/50 bg-slate-800/60 p-4 backdrop-blur-sm"
+                className={cn(
+                  "rounded-xl border bg-slate-800/60 p-4 backdrop-blur-sm",
+                  isMonopoly
+                    ? "border-amber-500/70 shadow-lg shadow-amber-500/10"
+                    : "border-slate-700/50"
+                )}
               >
                 <div className="mb-3 flex items-start justify-between">
                   <div className="flex items-center gap-3">
@@ -140,6 +151,11 @@ export default function TradePanel() {
                   <span className={cn('rounded px-1.5 py-0.5', sdInfo.color, 'bg-white/5')}>
                     {sdInfo.label}
                   </span>
+                  {isMonopoly && (
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-400 font-semibold">
+                      垄断 👑
+                    </span>
+                  )}
                 </div>
 
                 <div className="mb-3 flex items-center gap-2">
@@ -228,6 +244,36 @@ export default function TradePanel() {
             <p className="text-sm leading-relaxed text-slate-400">
               {planet.description}
             </p>
+          </div>
+        )}
+
+        {monopolyStatuses.some((s) => s.isMonopoly) && (
+          <div className="rounded-xl border border-amber-500/50 bg-amber-900/20 p-5 backdrop-blur-sm">
+            <h3 className="mb-3 text-lg font-bold text-amber-400">垄断状态 👑</h3>
+            <div className="space-y-2">
+              {monopolyStatuses
+                .filter((s) => s.isMonopoly)
+                .map((s) => {
+                  const g = GOODS.find((gg) => gg.id === s.goodId);
+                  return (
+                    <div
+                      key={s.goodId}
+                      className="rounded-lg border border-amber-500/30 bg-slate-900/50 p-3"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-xl">{g?.icon}</span>
+                        <span className="font-medium text-amber-300">{g?.name}</span>
+                        <span className="ml-auto text-sm text-amber-400">
+                          {s.quantity}/{MONOPOLY_THRESHOLD}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs text-slate-400">
+                        本地价格 +20% ｜ 其他星球 -10%
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
           </div>
         )}
 

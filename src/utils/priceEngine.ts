@@ -1,6 +1,6 @@
 import { GOODS } from '../data/goods';
 import { PLANETS } from '../data/planets';
-import type { Planet, PlanetType } from '../types/game';
+import type { Planet, PlanetType, CargoItem } from '../types/game';
 
 export interface GoodTrend {
   value: number;
@@ -199,4 +199,72 @@ export const describeSD = (sdValue: number): { label: string; color: string } =>
   if (sdValue > -0.1) return { label: '正常', color: 'text-slate-400' };
   if (sdValue > -0.35) return { label: '充足', color: 'text-cyan-300' };
   return { label: '过剩 💧', color: 'text-emerald-400' };
+};
+
+export const MONOPOLY_THRESHOLD = 50;
+export const MONOPOLY_LOCAL_PREMIUM = 0.20;
+export const MONOPOLY_REMOTE_PENALTY = 0.10;
+
+export interface MonopolyStatus {
+  planetId: string;
+  goodId: string;
+  quantity: number;
+  isMonopoly: boolean;
+}
+
+export const computeMonopolyStatuses = (
+  cargo: CargoItem[],
+  currentPlanetId: string
+): MonopolyStatus[] => {
+  const results: MonopolyStatus[] = [];
+  for (const item of cargo) {
+    results.push({
+      planetId: currentPlanetId,
+      goodId: item.goodId,
+      quantity: item.quantity,
+      isMonopoly: item.quantity > MONOPOLY_THRESHOLD,
+    });
+  }
+  return results;
+};
+
+export const getMonopolyMap = (
+  cargo: CargoItem[],
+  currentPlanetId: string
+): Record<string, { planetId: string; quantity: number; isMonopoly: boolean }> => {
+  const statuses = computeMonopolyStatuses(cargo, currentPlanetId);
+  const map: Record<string, { planetId: string; quantity: number; isMonopoly: boolean }> = {};
+  for (const s of statuses) {
+    map[s.goodId] = { planetId: s.planetId, quantity: s.quantity, isMonopoly: s.isMonopoly };
+  }
+  return map;
+};
+
+export const applyMonopolyToPrice = (
+  baseComputedPrice: number,
+  goodId: string,
+  planetId: string,
+  monopolyMap: Record<string, { planetId: string; quantity: number; isMonopoly: boolean }>
+): number => {
+  const mono = monopolyMap[goodId];
+  if (!mono || !mono.isMonopoly) return baseComputedPrice;
+
+  if (planetId === mono.planetId) {
+    return Math.max(1, Math.round(baseComputedPrice * (1 + MONOPOLY_LOCAL_PREMIUM)));
+  } else {
+    return Math.max(1, Math.round(baseComputedPrice * (1 - MONOPOLY_REMOTE_PENALTY)));
+  }
+};
+
+export const computePriceWithMonopoly = (
+  goodId: string,
+  planetId: string,
+  market: PriceMarketState,
+  cargo: CargoItem[],
+  currentPlanetId: string,
+  randomness: number = 0.08
+): number => {
+  const rawPrice = computePrice(goodId, planetId, market, randomness);
+  const monopolyMap = getMonopolyMap(cargo, currentPlanetId);
+  return applyMonopolyToPrice(rawPrice, goodId, planetId, monopolyMap);
 };

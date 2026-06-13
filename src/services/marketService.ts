@@ -1,4 +1,4 @@
-import type { PriceMarketState, PlanetSD } from '../utils/priceEngine';
+import type { PriceMarketState, PlanetSD, MonopolyStatus } from '../utils/priceEngine';
 import {
   createInitialMarketState,
   tickMarketState,
@@ -6,8 +6,13 @@ import {
   regeneratePartialPrices,
   getTicksForOffline,
   computePrice,
+  computeMonopolyStatuses,
+  getMonopolyMap,
+  applyMonopolyToPrice,
+  MONOPOLY_THRESHOLD,
 } from '../utils/priceEngine';
 import { GOODS } from '../data/goods';
+import type { CargoItem } from '../types/game';
 
 export interface TravelTickResult {
   market: PriceMarketState;
@@ -152,5 +157,38 @@ export class MarketService {
     if (ticks < 60) return `离线期间市场走了 ${ticks} 个周期，行情变化不小`;
     const hours = Math.round(ticks / 60);
     return `离线 ${hours} 小时，市场已经天翻地覆`;
+  }
+
+  static getMonopolyStatuses(
+    cargo: CargoItem[],
+    currentPlanetId: string
+  ): MonopolyStatus[] {
+    return computeMonopolyStatuses(cargo, currentPlanetId);
+  }
+
+  static applyMonopolyToPlanetPrices(
+    basePrices: Record<string, Record<string, number>>,
+    cargo: CargoItem[],
+    currentPlanetId: string
+  ): Record<string, Record<string, number>> {
+    const monopolyMap = getMonopolyMap(cargo, currentPlanetId);
+    const result: Record<string, Record<string, number>> = {};
+
+    for (const planetId of Object.keys(basePrices)) {
+      result[planetId] = {};
+      for (const goodId of Object.keys(basePrices[planetId])) {
+        const basePrice = basePrices[planetId][goodId];
+        result[planetId][goodId] = applyMonopolyToPrice(basePrice, goodId, planetId, monopolyMap);
+      }
+    }
+
+    return result;
+  }
+
+  static describeMonopoly(status: MonopolyStatus): string | null {
+    if (!status.isMonopoly) return null;
+    const good = GOODS.find((g) => g.id === status.goodId);
+    const name = good?.name ?? status.goodId;
+    return `${name} 垄断中！持有 ${status.quantity} 单位（阈值 ${MONOPOLY_THRESHOLD}），该商品本地价格 +20%，其他星球 -10%`;
   }
 }

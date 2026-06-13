@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { GameState, CargoItem, QuestState, BattleState, QuestStatus } from '../types/game';
+import type { MonopolyStatus } from '../utils/priceEngine';
 import { PLANETS, getDistance } from '../data/planets';
 import { QUESTS, getQuest } from '../data/quests';
 import {
@@ -28,6 +29,9 @@ export interface GameStore extends GameState {
 
   getGoodTrendInfo: (goodId: string) => { value: number; label: string; color: string };
   getPlanetSDInfo: (goodId: string) => { value: number; label: string; color: string };
+  getMonopolyStatuses: () => MonopolyStatus[];
+  getMonopolyAdjustedPrices: () => Record<string, Record<string, number>>;
+  isGoodMonopolized: (goodId: string) => boolean;
 
   buyGood: (goodId: string, quantity: number) => boolean;
   sellGood: (goodId: string, quantity: number) => boolean;
@@ -164,6 +168,26 @@ export const useGameStore = create<GameStore>((set, get) => ({
     return MarketService.getPlanetSDInfo(goodId, get().currentPlanetId, get().marketState);
   },
 
+  getMonopolyStatuses: () => {
+    const state = get();
+    return MarketService.getMonopolyStatuses(state.cargo, state.currentPlanetId);
+  },
+
+  getMonopolyAdjustedPrices: () => {
+    const state = get();
+    return MarketService.applyMonopolyToPlanetPrices(
+      state.planetPrices,
+      state.cargo,
+      state.currentPlanetId
+    );
+  },
+
+  isGoodMonopolized: (goodId) => {
+    const state = get();
+    const statuses = MarketService.getMonopolyStatuses(state.cargo, state.currentPlanetId);
+    return statuses.some((s) => s.goodId === goodId && s.isMonopoly);
+  },
+
   setView: (view) => set({ currentView: view }),
 
   getCargoUsed: () => {
@@ -173,7 +197,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   buyGood: (goodId, quantity) => {
     const state = get();
-    const price = state.planetPrices[state.currentPlanetId]?.[goodId];
+    const adjustedPrices = MarketService.applyMonopolyToPlanetPrices(
+      state.planetPrices, state.cargo, state.currentPlanetId
+    );
+    const price = adjustedPrices[state.currentPlanetId]?.[goodId];
     if (!price || quantity <= 0) return false;
 
     const totalCost = price * quantity;
@@ -211,7 +238,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   sellGood: (goodId, quantity) => {
     const state = get();
-    const price = state.planetPrices[state.currentPlanetId]?.[goodId];
+    const adjustedPrices = MarketService.applyMonopolyToPlanetPrices(
+      state.planetPrices, state.cargo, state.currentPlanetId
+    );
+    const price = adjustedPrices[state.currentPlanetId]?.[goodId];
     const cargoItem = state.cargo.find((c) => c.goodId === goodId);
     if (!price || !cargoItem || quantity <= 0 || quantity > cargoItem.quantity) return false;
 
